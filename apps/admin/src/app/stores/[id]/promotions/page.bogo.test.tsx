@@ -58,7 +58,7 @@ describe('buy-one-get-one promotion form', () => {
     } as never);
     vi.mocked(apiPost).mockResolvedValue({ data: {}, error: null } as never);
     render(<PromotionsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: en.promotions.page.addNew }));
+    fireEvent.click(await screen.findByRole('button', { name: en.promotions.page.addFirst }));
     fireEvent.change(screen.getByLabelText(en.promotions.page.name), {
       target: { value: 'Mix and match' },
     });

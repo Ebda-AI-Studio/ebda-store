@@ -226,6 +226,10 @@ const CATALOG: Record<string, RefusalArabic> = {
   INVALID_VALUE: {
     'Percentage promotions must be 0-100.': 'نسبة الخصم لازم تكون من 0 لـ 100.',
     'Fixed discount cannot be negative.': 'مبلغ الخصم مينفعش يكون أقل من صفر.',
+    'Disabling buy one, get one free requires an explicit discount type and value.':
+      'لما توقف عرض «اشتري واحد وخد واحد مجانًا»، لازم تختار نوع الخصم وتحدد قيمته.',
+    'Buy one, get one free requires fixed type, zero value and no maximum discount.':
+      'عرض «اشتري واحد وخد واحد مجانًا» لازم يكون بخصم ثابت قيمته صفر ومن غير حد أقصى للخصم.',
   },
   COUPON_EXPIRED: 'الكوبون ده انتهت مدته.',
   COUPON_LIMIT_REACHED: 'الكوبون وصل لأقصى عدد استخدام.',

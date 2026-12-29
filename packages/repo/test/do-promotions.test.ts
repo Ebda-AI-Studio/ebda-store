@@ -184,9 +184,15 @@ describe('DO buy one get one free promotions', () => {
       expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toBeNull();
       f.x("UPDATE promotions SET starts_at = NULL, first_order_only = 1 WHERE id = 'bogo'");
       expect(resolveBestPromotion(f.db, 's1', { ...ctx, isFirstOrder: false }, NOW)).toBeNull();
-      f.x(
-        "UPDATE promotions SET first_order_only = 0, scope_product_ids = 'broken' WHERE id = 'bogo'"
-      );
+      // Only this in-memory fixture simulates legacy corruption; normal writes remain constrained.
+      f.raw.exec('PRAGMA ignore_check_constraints = ON');
+      try {
+        f.x(
+          "UPDATE promotions SET first_order_only = 0, scope_product_ids = 'broken' WHERE id = 'bogo'"
+        );
+      } finally {
+        f.raw.exec('PRAGMA ignore_check_constraints = OFF');
+      }
       expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toBeNull();
     } finally {
       f.raw.close();
