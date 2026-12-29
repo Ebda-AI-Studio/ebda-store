@@ -169,7 +169,13 @@ describe('storeSnowGate: the merchant and the visitor', () => {
 describe('the theme keys are accepted, typed and bounded', () => {
   it('the editor declares the switch, density and phones, with Arabic labels', () => {
     const effects = THEME_SETTINGS_SCHEMA.find(g => g.id === 'effects')!;
-    expect(effects.settings.map(s => s.id)).toEqual(['snowEnabled', 'snowDensity', 'snowOnPhones']);
+    // santaHatEnabled is the fourth effect, declared after the snow trio in the schema
+    expect(effects.settings.map(s => s.id)).toEqual([
+      'snowEnabled',
+      'snowDensity',
+      'snowOnPhones',
+      'santaHatEnabled',
+    ]);
     expect(effects.settings[0].labelAr).toBe('تأثير التلج');
     for (const s of effects.settings) expect(s.labelAr.length).toBeGreaterThan(0);
     expect(effects.settings[1].options?.map(o => o.value)).toEqual(['low', 'medium']);
