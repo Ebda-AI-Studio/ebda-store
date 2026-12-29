@@ -52,6 +52,7 @@ export function StickyAddToCart(p: {
       ref={barRef}
       data-testid="sticky-atc"
       className="sticky-bar-in fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden"
+      data-consent-stands-down
     >
       <div className="flex items-center gap-3">
         {p.cartHref && (

@@ -1972,6 +1972,19 @@ html[data-cookie-bar] body::after {
   height: var(--cookie-bar-h, 0px);
 }
 
+/* On a phone the unanswered bar owns the bottom slot: the tab bar and the sticky buy/total bars stand
+   down while it is up, and the bar drops to the very bottom. Otherwise the bar floats above those bars
+   and covers the size row on a product page — the room added below the content cannot help, because it
+   only moves the end of the page, never a control in the middle of it. */
+@media (max-width: 767px) {
+  html[data-cookie-bar] [data-consent-stands-down] {
+    display: none;
+  }
+  html[data-cookie-bar] [data-cookie-banner] {
+    bottom: 0;
+  }
+}
+
 /* ==========================================================================
    Looks (Phase S). EVERY rule here is scoped under [data-look], which the
    root layout sets on <body> only for stores with a valid look. Legacy
