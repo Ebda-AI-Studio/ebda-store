@@ -35,6 +35,7 @@ export const TIER2_OF: Record<string, Tier2Id> = {
   snowEnabled: 'effects',
   snowDensity: 'effects',
   snowOnPhones: 'effects',
+  santaHatEnabled: 'effects',
   secondaryColor: 'colors',
   accentColor: 'colors',
   mutedColor: 'colors',
