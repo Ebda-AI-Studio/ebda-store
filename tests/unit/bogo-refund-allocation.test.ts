@@ -14,8 +14,9 @@ type Line = {
   productId: string;
   quantity: number;
   price: number;
-  priceSource: null;
+  priceSource: string | null;
   freeQuantity: number;
+  bundleGroupId?: string | null;
 };
 
 const line = (
@@ -93,6 +94,67 @@ describe('a buy one get one order refunds what the shopper paid minus what they 
     expect(refund(mixed, [{ orderItemId: 'hoodie', quantity: 1 }]).cashCredit).toBe(100);
     // keep the hoodie: they would pay 200, so nothing comes back
     expect(refund(mixed, [{ orderItemId: 'cap', quantity: 1 }]).cashCredit).toBe(0);
+  });
+
+  describe('the recomputation uses the pool that priced the order', () => {
+    /** hoodie 200 + cap 100 + tie 100, mixed pairing, the cap free; the last line is priced outside the pool. */
+    const order = (extra: {
+      id: string;
+      price: number;
+      priceSource?: string | null;
+      bundleGroupId?: string | null;
+    }): Line[] => [
+      line('hoodie', 'h1', 200),
+      line('cap', 'c1', 100, 1, 1),
+      line('tie', 't1', 100),
+      { ...line(extra.id, 'x1', extra.price), ...extra },
+    ];
+    const alloc = (lines: Line[], requested: Array<{ orderItemId: string; quantity: number }>) => {
+      const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
+      const discount = lines.reduce((sum, l) => sum + l.freeQuantity * l.price, 0);
+      return allocatePartialReturn({
+        subtotal,
+        discount,
+        tax: 0,
+        lines,
+        prevQty: new Map(),
+        requested,
+      });
+    };
+
+    it('a tier-priced line beside the pair changes nothing: return the tie, keep the pair, 100 back', () => {
+      expect(
+        alloc(order({ id: 'tier', price: 50, priceSource: 'tier' }), [
+          { orderItemId: 'tie', quantity: 1 },
+        ]).cashCredit
+      ).toBe(100);
+      expect(
+        alloc(order({ id: 'x', price: 0 }).slice(0, 3), [{ orderItemId: 'tie', quantity: 1 }])
+          .cashCredit
+      ).toBe(100);
+    });
+
+    it('a bundle line does not widen the pool either', () => {
+      expect(
+        alloc(order({ id: 'bundle', price: 50, bundleGroupId: 'bg1' }), [
+          { orderItemId: 'tie', quantity: 1 },
+        ]).cashCredit
+      ).toBe(100);
+    });
+
+    it('falls back to the pro-rata spread when the record matches neither pairing mode', () => {
+      const lines: Line[] = [line('a', 'p1', 200), line('b', 'p1', 100, 1, 1)];
+      const result = allocatePartialReturn({
+        subtotal: 300,
+        discount: 100,
+        bogoDiscount: 40,
+        tax: 0,
+        lines,
+        prevQty: new Map(),
+        requested: [{ orderItemId: 'b', quantity: 1 }],
+      });
+      expect(result.cashCredit).toBeGreaterThan(0);
+    });
   });
 
   it('leaves a percentage discount on its pro-rata spread', () => {

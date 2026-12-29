@@ -47,6 +47,8 @@ export interface AllocationLine {
   freeQuantity?: number | null;
   /** The product this line is for: a pairing offer pairs units of one product, so a refund recomputation needs it. */
   productId?: string | null;
+  /** Set when this line is a bundle's component: a bundle never entered the promotion pool, so it cannot pair. */
+  bundleGroupId?: string | null;
 }
 
 /** Ruling B2B-5: only base-priced lines were in the discount basis. */
@@ -246,14 +248,28 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
           (sum, l) => sum + Math.max(0, Math.min(l.freeQuantity ?? 0, l.quantity)) * l.price,
           0
         );
-  if (recordedFree > 0 && recordedFree <= discount) {
-    const units = lines.map(l => ({
-      productId: l.productId ?? l.id,
-      unitMinor: l.price,
-      quantity: l.quantity,
-    }));
-    const sameProduct = bogoValueOn(units, false);
-    const mixedProducts = bogoValueOn(units, true);
+  // The offer was priced over the discount-ELIGIBLE lines only (a tier- or group-priced line never enters the pairing
+  // pool), so the recomputation uses exactly that pool: an ineligible line must not change the mode or the pairing, it
+  // only counts toward the gross the shopper paid for. Getting this wrong flips the derived mode on any order that has
+  // one tier-priced line beside a pair.
+  const poolIndexes = lines.reduce<number[]>((keep, l, i) => {
+    // A bundle line never entered the pool at checkout (bundles are priced separately and the promotion snapshot is
+    // built from the loose lines only), so it must not widen the recomputation either.
+    if (discountEligible(l) && !l.bundleGroupId) keep.push(i);
+    return keep;
+  }, []);
+  const units = lines.map(l => ({
+    productId: l.productId ?? l.id,
+    unitMinor: l.price,
+    quantity: l.quantity,
+  }));
+  const pool = poolIndexes.map(i => units[i]);
+  const sameProduct = bogoValueOn(pool, false);
+  const mixedProducts = bogoValueOn(pool, true);
+  // Belt: a record that matches NEITHER mode means the pool or the record is not what we think, so fall through to the
+  // pro-rata spread instead of silently choosing same-product and refunding the wrong amount.
+  const modeKnown = recordedFree === sameProduct || recordedFree === mixedProducts;
+  if (recordedFree > 0 && recordedFree <= discount && modeKnown) {
     const mix = recordedFree === mixedProducts && mixedProducts !== sameProduct;
     const paid = subtotal - discount;
     const dueAfter = (returned: Map<string, number>): number => {
@@ -264,8 +280,14 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
           u.quantity - Math.min(returned.get(lines[i].id) ?? 0, lines[i].quantity)
         ),
       }));
+      // Gross counts EVERY remaining line (that is what the shopper paid for); the offer is recomputed over the same
+      // eligible pool the order used.
       const gross = remaining.reduce((sum, r) => sum + r.unitMinor * r.quantity, 0);
-      return Math.max(0, Math.min(paid, paid - (gross - bogoValueOn(remaining, mix))));
+      const offer = bogoValueOn(
+        poolIndexes.map(i => remaining[i]),
+        mix
+      );
+      return Math.max(0, Math.min(paid, paid - (gross - offer)));
     };
     const before = dueAfter(prevQty);
     const after = dueAfter(claimed);
