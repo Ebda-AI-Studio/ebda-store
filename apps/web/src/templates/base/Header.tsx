@@ -11,11 +11,7 @@ import { WORDMARK_NAV_LINK_CLASS, wordmarkClass } from '../shared/wordmark';
 /** a11y P2-10 / rule (d): header text links measured 16-20px; every one is a 44px target. */
 const HEADER_TARGET = 'inline-flex min-h-11 min-w-11 items-center justify-center';
 import type { HeaderProps } from '../types';
-import {
-  useTabBarShown,
-  useHeaderMenuHiddenByTabBar,
-  HEADER_MENU_WITH_TAB_BAR,
-} from '../shared/tab-bar-visibility';
+import { useTabBarShown, HEADER_MENU_WITH_TAB_BAR } from '../shared/tab-bar-visibility';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SearchAutocomplete } from '../../components/SearchAutocomplete';
@@ -39,7 +35,6 @@ export default function MinimalHeader({
 }: HeaderProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
   const tabBarShown = useTabBarShown();
-  const menuHiddenByTabBar = useHeaderMenuHiddenByTabBar();
   const isRtl = isRtlProp ?? ctxIsRtl;
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -439,8 +434,9 @@ export default function MinimalHeader({
             {/* Mobile hamburger */}
             <button
               type="button"
+              data-header-menu
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className={`lg:hidden ${logoPlacement ? (isProminent ? 'max-lg:absolute max-lg:start-0 max-lg:top-3 ' : 'max-lg:absolute max-lg:start-0 max-lg:top-1/2 max-lg:-translate-y-1/2 ') : ''}inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${menuHiddenByTabBar ? HEADER_MENU_WITH_TAB_BAR : ''}`}
+              className={`lg:hidden ${logoPlacement ? (isProminent ? 'max-lg:absolute max-lg:start-0 max-lg:top-3 ' : 'max-lg:absolute max-lg:start-0 max-lg:top-1/2 max-lg:-translate-y-1/2 ') : ''}inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${tabBarShown ? HEADER_MENU_WITH_TAB_BAR : ''}`}
               aria-label={t('Menu', 'القائمة')}
               aria-expanded={isMenuOpen}
             >
