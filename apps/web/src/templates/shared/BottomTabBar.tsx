@@ -221,6 +221,7 @@ export function BottomTabBar({ bottomBar, theme, navigation = [] }: BottomTabBar
       dir={isRtl ? 'rtl' : 'ltr'}
       data-bottom-tab-bar
       className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[hsl(var(--bg-section-alt))] border-t border-foreground/10 pb-[env(safe-area-inset-bottom)]"
+      data-consent-stands-down
       style={resolvedBg ? { backgroundColor: resolvedBg } : undefined}
     >
       {/* py-1.5: icon + label + padding must stay within --bottom-tab-h, or the bar covers more than the other bars count with. */}

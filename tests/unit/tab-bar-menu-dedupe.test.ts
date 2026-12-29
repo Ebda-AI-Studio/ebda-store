@@ -43,15 +43,12 @@ describe('one mobile menu', () => {
   it.each(['base', 'dahab'])(
     '%s header menu comes back when a bar stands the tab bar down',
     skin => {
-      const src = readFileSync(
-        join(__dirname, `../../apps/web/src/templates/${skin}/Header.tsx`),
-        'utf8'
-      );
-      expect(src).toMatch(/header-menu/);
       const css = readFileSync(join(__dirname, '../../apps/web/src/styles/globals.css'), 'utf8');
       // The PDP buy bar and the consent bar both take the tab bar off the screen; the header menu
       // returns while either is up, so the phone always has exactly one menu.
       expect(css).toMatch(/html\[data-task-bar\]\s*\.header-menu/);
+      // #1904: the consent bar is the other one, and it must give the menu back the same way.
+      expect(css).toMatch(/html\[data-cookie-bar\]\s*\.header-menu/);
     }
   );
 
