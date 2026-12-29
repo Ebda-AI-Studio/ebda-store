@@ -10,7 +10,7 @@ import { usePathname } from 'next/navigation';
 import { resolveTabBar, type TabBarMode } from '@ebda/shared';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 
-const TAB_BAR_HIDDEN_ON = ['/checkout', '/auth/', '/account/order'];
+const TAB_BAR_HIDDEN_ON = ['/checkout', '/cart', '/auth/', '/account/order'];
 
 /** The pathname includes the store slug prefix on path-based tenants, so match segments. */
 export function tabBarShownOn(pathname: string, mode: TabBarMode = 'always', prefix = ''): boolean {
