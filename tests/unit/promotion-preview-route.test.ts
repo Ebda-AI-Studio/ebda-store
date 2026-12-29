@@ -14,7 +14,7 @@
  * filters against a real Postgres. Neither file is a duplicate of the other.
  */
 
-import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import express, { type Express } from 'express';
 import request from 'supertest';
 
@@ -22,7 +22,7 @@ import request from 'supertest';
 
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
-    promotion: { findMany: vi.fn() },
+    promotion: { findMany: vi.fn(), findUnique: vi.fn() },
     customer: { findFirst: vi.fn() },
     order: { count: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -123,6 +123,17 @@ describe('POST /public/:storeId/promotions/preview', () => {
     app = await buildApp();
   });
 
+  // The route names the winning offer by looking it up; every test gets a default row so the name is
+  // deterministic and the assertions can pin it.
+  beforeEach(() => {
+    mockPrisma.promotion.findUnique.mockResolvedValue({
+      name: 'Ten percent off',
+      nameAr: 'خصم عشرة في المية',
+      type: 'percentage',
+      buyOneGetOneFree: false,
+    });
+  });
+
   afterEach(() => {
     vi.clearAllMocks();
   });
@@ -142,7 +153,15 @@ describe('POST /public/:storeId/promotions/preview', () => {
     expect(res.body.success).toBe(true);
     // 2000 piastres only follows if the server built lineTotal = 5000*2 from the
     // looked-up product price, not from anything the client sent.
-    expect(res.body.data.promotion).toEqual({ id: 'B', discount: 2000 });
+    // The offer is named, not just priced: the PDP says which offer it is before the shopper reaches the quantity.
+    expect(res.body.data.promotion).toEqual({
+      id: 'B',
+      discount: 2000,
+      name: 'Ten percent off',
+      nameAr: 'خصم عشرة في المية',
+      buyOneGetOneFree: false,
+      freeUnits: [],
+    });
   });
 
   it('ignores a client-supplied lineTotal/categoryIds since the route no longer accepts them', async () => {
@@ -162,7 +181,14 @@ describe('POST /public/:storeId/promotions/preview', () => {
       });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.promotion).toEqual({ id: 'REAL_CATEGORY', discount: 1000 });
+    expect(res.body.data.promotion).toEqual({
+      id: 'REAL_CATEGORY',
+      discount: 1000,
+      name: 'Ten percent off',
+      nameAr: 'خصم عشرة في المية',
+      buyOneGetOneFree: false,
+      freeUnits: [],
+    });
   });
 
   it('skips a requested item whose product is not found', async () => {
@@ -259,7 +285,14 @@ describe('POST /public/:storeId/promotions/preview', () => {
 
       expect(withPhone.status).toBe(200);
       expect(withPhone.body.data).toEqual(without.body.data);
-      expect(withPhone.body.data.promotion).toEqual({ id: 'F', discount: 1000 });
+      expect(withPhone.body.data.promotion).toEqual({
+        id: 'F',
+        discount: 1000,
+        name: 'Ten percent off',
+        nameAr: 'خصم عشرة في المية',
+        buyOneGetOneFree: false,
+        freeUnits: [],
+      });
       expect(mockPrisma.order.count).not.toHaveBeenCalled();
     });
 

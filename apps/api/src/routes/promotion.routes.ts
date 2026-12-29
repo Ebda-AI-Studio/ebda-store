@@ -291,10 +291,30 @@ const makePreviewHandler =
         email,
       });
 
+      // Name the offer, not just its amount: the PDP and the cart can then say "buy one, get one free"
+      // before the shopper reaches the quantity that triggers it. The name is the merchant's own, so the
+      // storefront shows what they wrote rather than a label we invent.
+      const offer = best
+        ? await (
+            await storeDb(storeId)
+          ).promotion.findUnique({
+            where: { id: best.promotionId },
+            select: { name: true, nameAr: true, type: true, buyOneGetOneFree: true },
+          })
+        : null;
       res.json({
         success: true,
         data: {
-          promotion: best ? { id: best.promotionId, discount: best.discount } : null,
+          promotion: best
+            ? {
+                id: best.promotionId,
+                discount: best.discount,
+                name: offer?.name ?? null,
+                nameAr: offer?.nameAr ?? null,
+                buyOneGetOneFree: offer?.buyOneGetOneFree ?? false,
+                freeUnits: best.freeQuantities,
+              }
+            : null,
         },
       });
     } catch (error) {
