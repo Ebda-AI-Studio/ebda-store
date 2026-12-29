@@ -91,7 +91,12 @@ export default function DahabHeader({
         {logo ? (
           <StoreLogo src={logo} alt={name} priority />
         ) : lockup ? (
-          <StoreLockup lockup={lockup} name={branding.name} nameAr={branding.nameAr} isRtl={isRtl} />
+          <StoreLockup
+            lockup={lockup}
+            name={branding.name}
+            nameAr={branding.nameAr}
+            isRtl={isRtl}
+          />
         ) : (
           <span
             translate="no"
