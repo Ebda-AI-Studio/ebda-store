@@ -71,7 +71,7 @@ export async function resolveCustomerContext(
 export async function resolveBestPromotion(
   storeId: string,
   ctx: TargetingCtx
-): Promise<{ promotionId: string; discount: number } | null> {
+): Promise<{ promotionId: string; discount: number; freeQuantities: number[] } | null> {
   const now = new Date();
   const promos = await (
     await storeDb(storeId)

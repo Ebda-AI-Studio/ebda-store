@@ -21,6 +21,7 @@ import { sendAlert } from './alerts.service';
 import { alertUnbookedRefund } from './payment-providers/unbooked-refund-alert';
 import {
   allocatePartialReturn,
+  freeUnitDiscount,
   splitByPaymentMix,
   type AllocationLine,
 } from './accounting/posting/partial-return-allocation';
