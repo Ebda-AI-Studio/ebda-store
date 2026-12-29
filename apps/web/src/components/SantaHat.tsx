@@ -6,8 +6,9 @@
  *
  * What it may never do, and how that is held:
  *  - take a tap: the hat is `pointer-events: none` and `aria-hidden`, so the logo link underneath still opens the shop;
- *  - cover a letter: the hat starts at 92% of the logo's width and leans outwards, so it hangs on the logo's top-right
- *    corner without sitting on any of the lettering (Ahmad, on the first attempt: not one character may be hidden);
+ *  - cover a letter: the hat sits on the logo's top edge, tilted to the right, so its brim rests along the top of the
+ *    lettering and the cone rises above it. The wordmark reads as wearing it, and no character is hidden (Ahmad, on the
+ *    two earlier attempts: not one character may be covered, and it should sit on the edge rather than beside the mark);
  *  - show where it does not fit: the box is measured, and a logo under `SANTA_HAT_MIN_LOGO_PX` gets no hat at all;
  *  - flip in Arabic: every offset is physical (`left`), never logical, so the hat sits the same way round in both
  *    directions;
@@ -23,11 +24,11 @@ import { useStoreTheme } from '../contexts/StoreContext';
 
 /** Where the hat sits on the logo box, as percentages of that box (a 72 x 62 hat). */
 const HAT = {
-  left: '92%',
-  top: '0%',
-  height: '56%',
+  left: '88.4%',
+  top: '-4.9%',
+  height: '45%',
   aspectRatio: '72 / 62',
-  rotate: '-10deg',
+  rotate: '18deg',
 } as const;
 
 /** The hat: a red cone with a shaded back edge, a white cuff and a white bobble. Two greys keep it visible on a white header. */
