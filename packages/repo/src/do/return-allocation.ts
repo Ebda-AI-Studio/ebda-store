@@ -140,6 +140,7 @@ function bogoValueOn(
   return free.reduce((sum, f, i) => sum + f * units[i].unitMinor, 0);
 }
 
+// pq-allow(duplicate-helper): twin of apps/api/src/services/accounting/posting/partial-return-allocation.ts (Ruling CF-RETURNS-1: the StoreDO engine imports no workspace package, so this is a verbatim copy kept equal by tests/unit/do-return-math-parity.test.ts)
 export function allocatePartialReturn<L extends AllocationLine>(input: {
   /** Order subtotal in piastres — the basis the discount and tax are allocated over. */
   subtotal: number;

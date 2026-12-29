@@ -19,12 +19,21 @@ import { productReturnAdjustment as pCopy } from '../../packages/repo/src/do/ret
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const body = (s: string) => s.split('\n').slice(2).join('\n');
+// The slop guard's duplicate-helper rule accepts a deliberate twin only when EACH copy names the other
+// (`// pq-allow(duplicate-helper): twin of <path>`), so those two lines are the one permitted difference; every other byte
+// still has to match. Owner call, 2026-12-29.
+const ANNOTATION = /^\/\/ pq-allow\(duplicate-helper\):/;
+const strip = (s: string) =>
+  s
+    .split('\n')
+    .filter(l => !ANNOTATION.test(l.trim()))
+    .join('\n');
+const body = (s: string) => strip(s.split('\n').slice(2).join('\n'));
 
 describe('the engine copies equal the originals', () => {
   it('allocation: same text', () => {
     expect(body(read('packages/repo/src/do/return-allocation.ts'))).toBe(
-      read('apps/api/src/services/accounting/posting/partial-return-allocation.ts')
+      strip(read('apps/api/src/services/accounting/posting/partial-return-allocation.ts'))
     );
   });
   it('tier adjustment: same text', () => {
