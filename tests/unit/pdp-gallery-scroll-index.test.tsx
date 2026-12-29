@@ -89,17 +89,26 @@ vi.mock('../../apps/web/src/templates/shared/ShareProductRow', () => ({
 vi.mock('../../apps/web/src/templates/shared/ProductCarousel', () => ({
   ProductCarousel: () => null,
 }));
-vi.mock('@/lib/api', async importOriginal => {
-  const real = await importOriginal<Record<string, unknown>>();
-  return {
-    ...real,
-    api: {
-      beaconProductView: () => {},
-      get: vi.fn(async () => ({ data: [] })),
-      getProducts: vi.fn(async () => ({ data: [] })),
-    },
-  };
-});
+// The '@/lib/api' form is inert in tests/unit (the alias is resolved by the importing app, not by a test outside one),
+// so the file form is the mock that actually replaces the module. Both are kept, as the baseline this harness came from
+// does, and `vi.hoisted` keeps the factory above the hoisted vi.mock calls.
+const { apiFactory } = vi.hoisted(() => ({
+  apiFactory: (async (importOriginal: () => Promise<Record<string, unknown>>) => {
+    const real = await importOriginal();
+    return {
+      ...real,
+      api: {
+        beaconProductView: () => {},
+        get: vi.fn(async () => ({ data: [] })),
+        getProducts: vi.fn(async () => ({ data: [] })),
+      },
+    };
+  }) as (
+    importOriginal: () => Promise<Record<string, unknown>>
+  ) => Promise<Record<string, unknown>>,
+}));
+vi.mock('../../apps/web/src/lib/api', apiFactory);
+vi.mock('@/lib/api', apiFactory);
 
 class IO {
   constructor(cb: (e: unknown[]) => void) {
