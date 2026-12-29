@@ -4,6 +4,7 @@ vi.mock('../../lib/logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), i
 vi.mock('../alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
 import {
   sweepPendingErasures,
+  requireDoAccountRoute,
   PENDING_ERASURE_ALERT_AFTER,
   PENDING_ERASURE_PAGE,
 } from '../pending-erasure-sweep';
@@ -139,5 +140,31 @@ describe('sweepPendingErasures', () => {
     const d = mk({ list: async () => [{ userId: 'u1', tries: 0, status: 'suspended' }] });
     expect(await sweepPendingErasures(d)).toMatchObject({ erased: 1, failed: 0 });
     expect(d.lock).not.toHaveBeenCalled();
+  });
+});
+
+describe('a store the sweep cannot read is unfinished, never "nothing waiting"', () => {
+  it('a route that is not on a Durable Object is refused by name', () => {
+    expect(() => requireDoAccountRoute({ kind: 'postgres' }, 'pendingErasures')).toThrow(
+      /not on a Durable Object/
+    );
+    expect(() => requireDoAccountRoute({ kind: 'do' }, 'pendingErasures')).not.toThrow();
+  });
+
+  it('a store whose list throws is counted in unfinishedStores', async () => {
+    const out = await sweepPendingErasures({
+      storeIds: async () => ['s1'],
+      list: async () => {
+        requireDoAccountRoute({ kind: 'postgres' }, 'pendingErasures');
+        return [];
+      },
+      count: async () => 0,
+      lock: async () => undefined,
+      erase: async () => undefined,
+      note: async () => ({ tries: 0 }),
+      alert: async () => undefined,
+    });
+    expect(out.unfinishedStores).toBe(1);
+    expect(out.waiting).toBeUndefined();
   });
 });

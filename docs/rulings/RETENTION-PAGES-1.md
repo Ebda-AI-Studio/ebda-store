@@ -19,11 +19,16 @@ Every one of these jobs took a fixed batch and said nothing about the rest. Two 
 3. **A run that stops at its limit says so.** `waiting` raises one alert - P1 when accounts failed or a store could not be read,
    info when the rest simply waits for the next run.
 4. **A failing account never blocks the others.** `expiredDeleted` offers the accounts that never failed first, then the failed ones
-   ordered by tries, and the job remembers each failure (`noteErasureRetry`) so the next month starts with the ones that work.
-   `pendingErasures` is ordered the same way (`next_at`, then the ledger age).
+   in id order - the same key its cursor pages on, because a page ordered by tries and resumed by id skips every account whose id is
+   below the last one seen. An account under its retry backoff (`erasure_retry.next_at`) is not offered and not counted at all, so a
+   failure holds that account back without holding back `done`. `pendingErasures` is ordered the same way (`next_at`, then the ledger
+   age).
 5. **A store that does not answer is counted, not skipped in silence.** It is asked once more with the places that are left, and
    named in the run's `unfinishedStores` if it still does not answer.
-6. **Nothing here is a new deletion.** The jobs erase exactly the classes they erased before, in the same amounts, with the same
+6. **A store the sweep cannot read is unfinished.** The sweep reads a store only when its accounts live on a Durable Object; any
+   other route is reported in `unfinishedStores`, never as an empty page and a zero count, because a store that was never asked has
+   not said that nothing is waiting.
+7. **Nothing here is a new deletion.** The jobs erase exactly the classes they erased before, in the same amounts, with the same
    switches. This ruling only makes the leftovers visible.
 
 ## What it does not do

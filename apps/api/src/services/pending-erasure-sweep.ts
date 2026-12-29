@@ -7,6 +7,18 @@ export const PENDING_ERASURE_ALERT_AFTER = 3;
 /** Accounts read, and tried, per store and run. The rest is counted and reported, never dropped. */
 export const PENDING_ERASURE_PAGE = 100;
 
+/**
+ * The sweep can only read a store whose accounts live on a Durable Object. Any other route is reported as UNFINISHED, never as an empty
+ * list or a zero: a store that was never asked has not said "nothing is waiting", and a zero there would let a run that stopped at its
+ * limit look finished (Ruling RETENTION-PAGES-1).
+ */
+export function requireDoAccountRoute(route: { kind: string }, what: string): void {
+  if (route.kind !== 'do')
+    throw new Error(
+      `${what}: the accounts of this store are not on a Durable Object (route ${route.kind}), so the sweep cannot read them`
+    );
+}
+
 interface PendingErasureDeps {
   storeIds: () => Promise<string[]>;
   list: (storeId: string) => Promise<Array<{ userId: string; tries: number; status: string }>>;
@@ -91,7 +103,9 @@ export async function sweepPendingErasures(deps: PendingErasureDeps) {
         const code = (err as { code?: unknown } | null)?.code;
         const refused = typeof code === 'string' && code.startsWith('ACCOUNT_HAS_OPEN_');
         logger.error({ err, storeId, userId, refused }, '[pending-erasure] retry failed');
-        const { tries } = await deps.note(storeId, userId, false).catch(() => ({ tries: 0 }));
+        // If the bookkeeping write fails, leave the account where it was: resetting the count would move it back to the front of
+        // the next run, ahead of the accounts that never failed.
+        const { tries } = await deps.note(storeId, userId, false).catch(() => ({ tries }));
         if (refused) {
           // new open order/return since the closure began: a human decides, never the sweep
           page(

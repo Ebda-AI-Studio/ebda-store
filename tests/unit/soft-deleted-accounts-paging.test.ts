@@ -170,7 +170,11 @@ describe('monthly erasure past 200 accounts', () => {
     for (let i = 0; i < 200; i++) h.failing.add(`a-u${String(i).padStart(4, '0')}`);
     expect(await runToTheEnd()).toMatchObject([{ failed: 200, waiting: 1, done: false }]);
     expect(left(b)).toHaveLength(1);
+    // next month: past the retry backoff the failing ones carry, so they are offered again
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.now() + 30 * 86_400_000);
     expect(await runToTheEnd()).toMatchObject([{ anonymized: 1, failed: 199 }]);
+    vi.useRealTimers();
     expect(left(b)).toEqual([]);
     expect(left(a)).toHaveLength(200);
   });
@@ -184,5 +188,51 @@ describe('monthly erasure past 200 accounts', () => {
     ]);
     expect(left(b)).toEqual([]);
     expect(left(a)).toHaveLength(10);
+  });
+});
+
+describe('the failed half pages by the key it orders by, and honours the retry backoff', () => {
+  const FAILED = ['a-u0000', 'a-u0002', 'a-u0004'];
+  function withFailures() {
+    const db = store('a', 5);
+    // try counts deliberately NOT in id order: ordering by tries while paging by id skips the middle one
+    accounts.noteErasureRetry(db, { userId: 'a-u0000', ok: false });
+    accounts.noteErasureRetry(db, { userId: 'a-u0002', ok: false });
+    accounts.noteErasureRetry(db, { userId: 'a-u0002', ok: false });
+    accounts.noteErasureRetry(db, { userId: 'a-u0002', ok: false });
+    accounts.noteErasureRetry(db, { userId: 'a-u0004', ok: false });
+    accounts.noteErasureRetry(db, { userId: 'a-u0004', ok: false });
+    return db;
+  }
+  // past every backoff the fixture can set (the cap is 24 h)
+  const later = Date.now() + 25 * 3_600_000;
+
+  it('every failed account is offered exactly once across the pages', () => {
+    const db = withFailures();
+    const seen: string[] = [];
+    let after = '';
+    for (let page = 0; page < 10; page++) {
+      const rows = accounts.expiredDeleted(
+        db,
+        { before: Date.now(), limit: 2, after, failedBefore: true },
+        later
+      ).data;
+      if (rows.length === 0) break;
+      seen.push(...rows);
+      after = rows[rows.length - 1]!;
+    }
+    expect(seen.sort()).toEqual(FAILED);
+  });
+
+  it('an account under its retry backoff is not offered and not counted', () => {
+    const db = withFailures();
+    const now = Date.now();
+    const offered = accounts.expiredDeleted(
+      db,
+      { before: now, limit: 50, failedBefore: true },
+      now
+    ).data;
+    expect(offered).toEqual([]);
+    expect(accounts.expiredDeletedCount(db, { before: now }, now).data).toBe(2); // the two that never failed
   });
 });

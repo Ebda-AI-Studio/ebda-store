@@ -12,6 +12,7 @@ import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
 import {
   PENDING_ERASURE_PAGE,
+  requireDoAccountRoute,
   sweepPendingErasures,
 } from '../../../services/pending-erasure-sweep';
 import { sendAlert } from '../../../services/alerts.service';
@@ -407,9 +408,11 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
 
     const counts = { failed, unreadStores: page.unread };
     if (page.next) {
-      // Everything still past the limit, less the accounts tried just now that failed (reported as failed). null = not countable.
+      // What this run could still offer, counted with the same filters it offers by (deleted past the cutoff, not erased, not held
+      // back by a retry backoff). An account that failed now or in an earlier month is under that backoff, so it cannot keep `done`
+      // false forever; a count that cannot be read stays null, never zero.
       const total = await countExpiredAccounts(cutoff.getTime());
-      const waiting = total === null ? null : Math.max(0, total - failed);
+      const waiting = total;
       const done = waiting === 0 && failed === 0 && page.unread === 0;
       const report = { anonymized, ...counts, waiting, done };
       logger.warn(
@@ -601,16 +604,22 @@ export const pendingErasureSweep: JobDef = inngest.createFunction(
         storeIds: () => doStoreIdList(),
         list: async storeId => {
           const route = await customerAuthRoute(storeId, { write: false });
-          return route.kind === 'do'
-            ? route.client.call<Array<{ userId: string; tries: number; status: string }>>(
-                'pendingErasures',
-                { limit: PENDING_ERASURE_PAGE }
-              )
-            : [];
+          // A store the sweep cannot read is UNFINISHED, never "nothing waiting": an empty page and a zero count would make a run
+          // that never asked it look finished (Ruling RETENTION-PAGES-1).
+          requireDoAccountRoute(route, 'pendingErasures');
+          return (
+            route as { client: { call: <T>(m: string, a: unknown) => Promise<T> } }
+          ).client.call<Array<{ userId: string; tries: number; status: string }>>(
+            'pendingErasures',
+            { limit: PENDING_ERASURE_PAGE }
+          );
         },
         count: async storeId => {
           const route = await customerAuthRoute(storeId, { write: false });
-          return route.kind === 'do' ? route.client.call<number>('pendingErasureCount', {}) : 0;
+          requireDoAccountRoute(route, 'pendingErasureCount');
+          return (
+            route as { client: { call: <T>(m: string, a: unknown) => Promise<T> } }
+          ).client.call<number>('pendingErasureCount', {});
         },
         lock: (storeId, userId) => AuthService.lockStuckShopper(userId, storeId),
         erase: (storeId, userId) =>

@@ -662,32 +662,45 @@ export function newest(db: SyncSql, a: { limit: number; ids?: string[] }): Res<C
  */
 export function expiredDeleted(
   db: SyncSql,
-  a: { before: number; limit: number; after?: string; failedBefore?: boolean }
+  a: { before: number; limit: number; after?: string; failedBefore?: boolean },
+  now = Date.now()
 ): Res<string[]> {
   db.run(ERASURE_RETRY_DDL, []);
   const half =
     typeof a.failedBefore === 'boolean'
       ? `AND r.user_id IS ${a.failedBefore ? 'NOT ' : ''}NULL`
       : '';
+  // Ordered by the key the cursor pages on: `u.id > after` with anything else first skips rows (a page ordered by tries that is
+  // resumed by id jumps over every account whose id is below the last one seen). A failed account is held back by its next_at, so
+  // ordering by id here cannot repeat it ahead of the accounts that never failed - those are a half of their own, offered first.
   return ok(
     db
       .all(
         `SELECT u.id AS id FROM _cauth_users u LEFT JOIN erasure_retry r ON r.user_id = u.id
           WHERE u.deleted_at IS NOT NULL AND u.deleted_at < ? AND u.erased_at IS NULL AND u.id > ? ${half}
-          ORDER BY ${a.failedBefore ? 'r.tries, ' : ''}u.id LIMIT ?`,
-        [a.before, a.after ?? '', Math.min(Math.max(1, a.limit | 0), 1000)]
+            AND COALESCE(r.next_at, 0) <= ?
+          ORDER BY u.id LIMIT ?`,
+        [a.before, a.after ?? '', now, Math.min(Math.max(1, a.limit | 0), 1000)]
       )
       .map(r => r.id as string)
   );
 }
 
 /** How many accounts `expiredDeleted` still has to offer (a number only). */
-export function expiredDeletedCount(db: SyncSql, a: { before: number }): Res<number> {
+/** How many accounts `expiredDeleted` would actually offer now: the same filters, including the retry backoff. */
+export function expiredDeletedCount(
+  db: SyncSql,
+  a: { before: number },
+  now = Date.now()
+): Res<number> {
+  db.run(ERASURE_RETRY_DDL, []);
   return ok(
     Number(
       db.all(
-        `SELECT COUNT(*) AS n FROM _cauth_users WHERE deleted_at IS NOT NULL AND deleted_at < ? AND erased_at IS NULL`,
-        [a.before]
+        `SELECT COUNT(*) AS n FROM _cauth_users u LEFT JOIN erasure_retry r ON r.user_id = u.id
+          WHERE u.deleted_at IS NOT NULL AND u.deleted_at < ? AND u.erased_at IS NULL
+            AND COALESCE(r.next_at, 0) <= ?`,
+        [a.before, now]
       )[0]?.n ?? 0
     )
   );
