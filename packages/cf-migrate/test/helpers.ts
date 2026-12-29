@@ -34,6 +34,8 @@ export function storeDo() {
     '0002_invariants.sql',
     '0013_order_delivery_unset.sql',
     '0018_books_outbox_triggers.sql',
+    '0024_promotion_buy_one_get_one_free.sql',
+    '0025_promotion_bogo_pairing_and_free_units.sql',
   ])
     db.exec(fs.readFileSync(path.join(SCHEMA, f), 'utf8'));
   const sql = {
