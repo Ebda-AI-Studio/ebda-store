@@ -128,7 +128,11 @@ export default function DahabHeader({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={cx(ICON_BTN, '-ms-2.5 lg:hidden', menuHiddenByTabBar && HEADER_MENU_WITH_TAB_BAR)}
+            className={cx(
+              ICON_BTN,
+              '-ms-2.5 lg:hidden',
+              menuHiddenByTabBar && HEADER_MENU_WITH_TAB_BAR
+            )}
             onClick={() => setMenuOpen(true)}
             aria-label={t('Menu', 'القائمة')}
             aria-expanded={menuOpen}
