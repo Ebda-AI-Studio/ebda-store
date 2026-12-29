@@ -1994,6 +1994,12 @@ html[data-cookie-bar] body::after {
   html[data-cookie-bar] .header-menu {
     display: inline-flex;
   }
+  /* While the consent bar is unanswered on a phone it takes the bottom of the screen, which on a product
+   page is where the cart is reached from (the tab bar, or the buy bar standing in for it). Keep the
+   header's cart icon on the phone header so the cart is never unreachable on a first visit. */
+  html[data-cookie-bar] .header-cart {
+    display: inline-flex;
+  }
 }
 
 /* ==========================================================================

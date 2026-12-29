@@ -205,7 +205,7 @@ export default function DahabHeader({
           {/* A real link before the scripts run; with them the bag opens as a drawer. */}
           <Link
             href={`${urlPrefix}/cart`}
-            className={cx(ICON_BTN, '-me-2.5')}
+            className={cx(ICON_BTN, 'header-cart', '-me-2.5')}
             onClick={e => {
               // ctrl / cmd / shift / alt / middle click is the browser's own "open in a new tab".
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
