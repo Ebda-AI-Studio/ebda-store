@@ -1,4 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('../src/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
