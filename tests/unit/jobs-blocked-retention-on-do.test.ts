@@ -46,9 +46,9 @@ vi.mock('@api/lib/repo-factory', () => {
   const money = {
     orderAnonymize: async (a: { cutoffMs: number; limit: number }) => {
       h.anonCalls.push(a);
-      const n = Math.min(h.oldOrders, a.limit);
-      h.oldOrders -= n; // the marker makes a scrubbed order stop matching
-      return { anonymized: n, remaining: h.oldOrders };
+      const n = h.oldOrders;
+      h.oldOrders = 0; // the marker makes a scrubbed order stop matching
+      return { anonymized: n };
     },
     receiptSweep: async () => {
       h.sweepCalls++;
@@ -71,12 +71,11 @@ vi.mock('@api/lib/repo-factory', () => {
 vi.mock('@api/lib/inngest/client', () => ({
   inngest: { createFunction: (options: unknown, handler: unknown) => ({ options, handler }) },
 }));
-vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock('@api/middleware/security', async importOriginal => ({
-  ...(await importOriginal<object>()),
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
   auditLog: vi.fn(async () => undefined),
 }));
 vi.mock('@api/services/auth.service', () => ({
@@ -86,6 +85,9 @@ vi.mock('@api/services/auth.service', () => ({
 vi.mock('@api/services/search-log.service', () => ({
   SEARCH_LOG_RETENTION_DAYS: 90,
   purgeSearchLogAcrossStores: async () => (h.purged.push(DO_STORE), { purged: 5, failedStores: 0 }),
+}));
+vi.mock('@api/services/search-repeat-stats', () => ({
+  countRepeatedSearches: async () => ({ stores: 1, failedStores: 0, searches: 0, repeated: 0 }),
 }));
 vi.mock('@api/services/catalogue-replace-backup.service', () => ({
   purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
