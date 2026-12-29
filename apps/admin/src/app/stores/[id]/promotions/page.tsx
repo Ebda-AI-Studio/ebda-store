@@ -499,6 +499,11 @@ export default function PromotionsPage() {
                       />
                       <span>{t('mixProductsLabel')}</span>
                     </label>
+                    {form.scopeProductIds.length === 0 && form.scopeCategoryIds.length === 0 && (
+                      <p className="text-sm text-warning md:col-span-2" data-bogo-scope-warning>
+                        {t('buyOneGetOneNoScopeWarning')}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <label className="block">

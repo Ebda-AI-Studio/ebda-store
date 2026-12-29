@@ -84,4 +84,21 @@ describe('buy-one-get-one promotion form', () => {
       )
     );
   });
+
+  it('warns that an unscoped buy-one-get-one applies to the whole shop', async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      data: { promotions: [], groups: [] },
+      error: null,
+    } as never);
+    render(<PromotionsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: en.promotions.page.addFirst }));
+    fireEvent.change(screen.getByLabelText(en.promotions.page.type), {
+      target: { value: 'buy_one_get_one' },
+    });
+    expect(screen.getByText(en.promotions.page.buyOneGetOneNoScopeWarning)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(en.promotions.page.type), {
+      target: { value: 'percentage' },
+    });
+    expect(screen.queryByText(en.promotions.page.buyOneGetOneNoScopeWarning)).toBeNull();
+  });
 });
