@@ -76,19 +76,22 @@ export interface AllocationResult<L extends AllocationLine> {
 }
 
 /**
- * BUY-ONE-GET-ONE REFUNDS (owner decision 2026-12-29, chosen from two options: "as you recommend"). A pairing discount
- * belongs to the PAIR, not to one line, so it is taken off whatever is being returned BEFORE any money goes back:
+ * BUY-ONE-GET-ONE REFUNDS (owner decision 2026-12-29: "pay for what you keep"). A pairing discount belongs to the
+ * PAIR, so a refund is what the shopper PAID minus what they would pay for the units they KEEP, with the offer
+ * recalculated on those units:
  *
- *     recovered(gross)  = min(bogoDiscount, gross)                    // cumulative, over every unit returned so far
- *     thisReturn        = recovered(prevGross + curGross) - recovered(prevGross)
- *     cashCredit        = returned value - thisReturn                 // then tax, as for any other discount
+ *     paid        = subtotal - discount                                (what the goods actually cost them)
+ *     dueAfter(r) = paid - (gross(remaining) - offer(remaining))       r = the units returned so far
+ *     cashCredit  = dueAfter(prev + this) - dueAfter(prev)             (cumulative, so it telescopes)
  *
  * Two units of one product at 200 and 100 with the 100 one free, the shopper paid 200:
- *     return the paid 200 unit  -> 200 - 100 = 100 refunded   (they keep the 100 unit, having paid 100)
- *     return the free 100 unit  -> 100 - 100 = 0 refunded     (they keep the 200 unit, having paid 200)
- *     return both               -> 300 - 100 = 200 refunded   (exactly what they paid)
- * Three units at 100 with one free (paid 200): return 1 -> 0, return 2 -> 100, return 3 -> 200. The free unit is
- * whichever unit the shopper keeps, which is why the recovery is cumulative rather than attached to a line.
+ *     keep the 100 (return the 200): they would pay 100          -> 100 refunded
+ *     keep the 200 (return the 100): they would pay 200          -> 0 refunded
+ *     return both:                                              -> 200 refunded
+ * Three units at 100 with one free, the shopper paid 200:
+ *     return 1 (keep two): the offer still pairs them, they would pay 100 -> 100 refunded
+ *     return 2 (keep one): no pair, they would pay 100                    -> 0 more, 100 in total
+ *     return 3 (keep none):                                              -> 100 more, 200 in total
  *
  * Every other discount (a percentage or fixed coupon or promotion) has no `bogoDiscount` and keeps the pro-rata
  * spread it always had, line by line.

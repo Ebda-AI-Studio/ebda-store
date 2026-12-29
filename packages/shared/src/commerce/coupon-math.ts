@@ -101,7 +101,7 @@ interface PromotionDiscountInput extends CouponDiscountInput {
 }
 
 /** One cart line, priced: what the pairing maths needs (unit price in minor units, never a line total). */
-export interface BogoUnit {
+interface BogoUnit {
   productId: string;
   unitMinor: number;
   quantity: number;
@@ -113,7 +113,7 @@ export interface BogoUnit {
  * each group, the earlier item first on a tie, so the same cart always frees the same units. Pure: the caller has
  * validated every quantity and price as a safe integer.
  */
-export function bogoFreeUnits(items: ReadonlyArray<BogoUnit>, mix: boolean): number[] {
+function bogoFreeUnits(items: ReadonlyArray<BogoUnit>, mix: boolean): number[] {
   const free = items.map(() => 0);
   const groups = new Map<string, number[]>();
   items.forEach((item, index) => {
@@ -136,16 +136,8 @@ export function bogoFreeUnits(items: ReadonlyArray<BogoUnit>, mix: boolean): num
   return free;
 }
 
-/** The money a buy-one-get-one offer gives away on these items: the sum of the freed units at their own prices. */
-export function bogoValue(items: ReadonlyArray<BogoUnit>, mix: boolean): number {
-  return bogoFreeUnits(items, mix).reduce(
-    (sum, free, index) => sum + free * items[index].unitMinor,
-    0
-  );
-}
-
 /** A promotion's price for a cart. `freeQuantities` is set for BOGO only, one entry per `ctx.cartItems`. */
-export interface PromotionDiscountResult {
+interface PromotionDiscountResult {
   eligible: boolean;
   discount: number;
   freeQuantities?: number[];
