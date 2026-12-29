@@ -406,6 +406,16 @@ export class StorageService {
   // tax card can never fall back into the public bucket.
 
   /** The private bucket name, or a 503 when it is not safely configured. */
+  /** Whether a private bucket is configured at all (a test or dev run may have none). */
+  static privateConfigured(): boolean {
+    try {
+      this.privateBucket();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   static privateBucket(): string {
     const bucket = (config.storagePrivateBucket ?? '').trim();
     if (!this.isAvailable() || !bucket || bucket === config.storageBucket) {
@@ -497,6 +507,27 @@ export class StorageService {
       out.Body as { transformToByteArray: () => Promise<Uint8Array> }
     ).transformToByteArray();
     return { body: Buffer.from(bytes), contentType: out.ContentType ?? null };
+  }
+
+  /** List a private prefix (key and size). The caller authorises the request first. */
+  static async listPrivate(prefix: string): Promise<Array<{ key: string; size: number }>> {
+    const bucket = this.privateBucket();
+    const client = await this.getClient();
+    const out: Array<{ key: string; size: number }> = [];
+    let token: string | undefined;
+    do {
+      const page = await client.send(
+        new (await loadS3()).ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: token,
+        })
+      );
+      for (const o of page.Contents ?? [])
+        if (o.Key) out.push({ key: o.Key, size: Number(o.Size ?? 0) });
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return out;
   }
 
   static async deletePrivate(key: string): Promise<void> {
