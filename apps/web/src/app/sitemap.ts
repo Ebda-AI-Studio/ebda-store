@@ -6,6 +6,7 @@ import { API_URL } from '../lib/api';
 import { hidesFromSearch } from '../lib/hide-from-search';
 import { classifyResolve } from '../lib/store-indexing';
 import { fetchWithDeadline, isDeadlineError, READ_DEADLINE_MS } from '../lib/fetch-deadline';
+import { encodeUrlPath } from '../lib/url-path-encode';
 import { resolveStoreByDomain, StoreTemporarilyUnavailableError } from '../lib/store-resolver';
 import { resolveBottomBar } from '../templates/shared/display-helpers';
 import {
@@ -264,11 +265,14 @@ async function buildTenantSitemap(
   const base = `https://${requestHost}`;
   /** One URL per language, each naming both (and x-default) when the store has locale paths; else the one URL. */
   const pageEntries = (
-    path: string,
+    rawPath: string,
     lastModified: Date,
     changeFrequency: 'weekly' | 'monthly',
     priority: number
   ): MetadataRoute.Sitemap => {
+    // ONE place: every `<loc>` and every hreflang alternate below is built from this encoded path, so a slug with
+    // non-ASCII characters cannot go out raw in either of them (sitemap percent-encoding, 2026-12-29).
+    const path = encodeUrlPath(rawPath);
     if (!localeDefault)
       return [{ url: `${base}${path || '/'}`, lastModified, changeFrequency, priority }];
     return (['ar', 'en'] as const).map(locale => ({
@@ -314,7 +318,7 @@ async function buildTenantSitemap(
   for (const cp of customPages) {
     entries.push(
       ...pageEntries(
-        `/pages/${encodeURIComponent(cp.slug)}`,
+        `/pages/${cp.slug}`,
         cp.updatedAt ? new Date(cp.updatedAt) : now,
         'monthly',
         0.4
@@ -340,7 +344,7 @@ async function buildTenantSitemap(
   }
   for (const bundle of bundles) {
     entries.push({
-      url: `${base}/bundles/${bundle.slug}`,
+      url: `${base}${encodeUrlPath(`/bundles/${bundle.slug}`)}`,
       lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.6,
