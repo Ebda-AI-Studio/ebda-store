@@ -27,7 +27,9 @@ const cmp = (a: string, b: string) => {
 describe('lockfile stays above the patched versions of the two open advisories', () => {
   it('@grpc/grpc-js is at or above 1.14.6 everywhere it is installed', () => {
     const installed = Object.entries(lock.packages)
-      .filter(([k]) => k === 'node_modules/@grpc/grpc-js' || k.endsWith('/node_modules/@grpc/grpc-js'))
+      .filter(
+        ([k]) => k === 'node_modules/@grpc/grpc-js' || k.endsWith('/node_modules/@grpc/grpc-js')
+      )
       .map(([k, v]) => [k, v.version ?? ''] as const);
     expect(installed.length).toBeGreaterThan(0);
     for (const [where, version] of installed) {
