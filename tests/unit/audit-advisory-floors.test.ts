@@ -3,14 +3,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * Two advisories have no waiver in .github/audit-allow.json and the blocking production audit gate
+ * These advisories have no waiver in .github/audit-allow.json and the blocking production audit gate
  * fails on them, so the lockfile has to stay above their patched versions:
  *   GHSA-f596-whhp-79r4 (CVE-2026-101915), @grpc/grpc-js <= 1.14.5, patched 1.14.6
  *   GHSA-p9q2-3w37-w9wr (CVE-2026-162207), minimatch >= 11.0.0 < 11.0.25, patched 11.0.25
  *   GHSA-2xrw-5p2q-h55j, js-yaml < 4.3.3, patched 4.3.3
- *   GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525, ws < 8.23.2, patched 8.23.2
- * The nightly Security Audit job caught them on main on 2026-12-30; this pins the floor so a lockfile
- * refresh cannot quietly drop back under it.
+ *   GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr, ws < 8.23.2, patched 8.23.2
+ *   GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525, ws < 8.23.4, patched 8.23.4
+ * The floor below is the highest of those patches (8.23.4): a refresh to 8.23.2 or 8.23.3 would still leave the
+ * last two advisories open, so 8.23.2 would be a guard that quietly permits them.
+ * The nightly Security Audit job caught them on main on 2026-12-30 and again on 2026-12-31; this pins
+ * the floors so a lockfile refresh cannot quietly drop back under them.
  */
 const lock = JSON.parse(
   readFileSync(path.join(__dirname, '..', '..', 'package-lock.json'), 'utf8')
@@ -49,13 +52,13 @@ describe('lockfile stays above the patched versions of the two open advisories',
     }
   });
 
-  it('ws is at or above 8.23.2 everywhere it is installed', () => {
+  it('ws is at or above 8.23.4 everywhere it is installed', () => {
     const installed = Object.entries(lock.packages)
       .filter(([k]) => /(?:^|\/)node_modules\/ws$/.test(k))
       .map(([k, v]) => [k, v.version ?? ''] as const);
     expect(installed.length).toBeGreaterThan(0);
     for (const [where, version] of installed) {
-      expect(cmp(version, '8.23.2'), `${where} is ${version}`).toBeGreaterThanOrEqual(0);
+      expect(cmp(version, '8.23.4'), `${where} is ${version}`).toBeGreaterThanOrEqual(0);
     }
   });
 
