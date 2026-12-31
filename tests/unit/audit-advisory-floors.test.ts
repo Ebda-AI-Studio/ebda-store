@@ -7,6 +7,8 @@ import path from 'node:path';
  * fails on them, so the lockfile has to stay above their patched versions:
  *   GHSA-f596-whhp-79r4 (CVE-2026-101915), @grpc/grpc-js <= 1.14.5, patched 1.14.6
  *   GHSA-p9q2-3w37-w9wr (CVE-2026-162207), minimatch >= 11.0.0 < 11.0.25, patched 11.0.25
+ *   GHSA-2xrw-5p2q-h55j, js-yaml < 4.3.3, patched 4.3.3
+ *   GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525, ws < 8.23.2, patched 8.23.2
  * The nightly Security Audit job caught them on main on 2026-12-30; this pins the floor so a lockfile
  * refresh cannot quietly drop back under it.
  */
@@ -34,6 +36,26 @@ describe('lockfile stays above the patched versions of the two open advisories',
     expect(installed.length).toBeGreaterThan(0);
     for (const [where, version] of installed) {
       expect(cmp(version, '1.14.6'), `${where} is ${version}`).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('js-yaml is at or above 4.3.3 everywhere it is installed', () => {
+    const installed = Object.entries(lock.packages)
+      .filter(([k]) => /(?:^|\/)node_modules\/js-yaml$/.test(k))
+      .map(([k, v]) => [k, v.version ?? ''] as const);
+    expect(installed.length).toBeGreaterThan(0);
+    for (const [where, version] of installed) {
+      expect(cmp(version, '4.3.3'), `${where} is ${version}`).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('ws is at or above 8.23.2 everywhere it is installed', () => {
+    const installed = Object.entries(lock.packages)
+      .filter(([k]) => /(?:^|\/)node_modules\/ws$/.test(k))
+      .map(([k, v]) => [k, v.version ?? ''] as const);
+    expect(installed.length).toBeGreaterThan(0);
+    for (const [where, version] of installed) {
+      expect(cmp(version, '8.23.2'), `${where} is ${version}`).toBeGreaterThanOrEqual(0);
     }
   });
 
