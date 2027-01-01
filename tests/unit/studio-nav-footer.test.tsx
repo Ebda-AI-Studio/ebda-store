@@ -42,6 +42,7 @@ import {
 import { Home } from '../../apps/marketing/src/components/Home';
 import { FOR_SLUGS, productOfPage, SITE_PAGES } from '../../apps/marketing/src/lib/site';
 import type { Snapshot } from '../../apps/status/src/types';
+import { COPYRIGHT_YEAR } from '../../apps/marketing/src/lib/copyright-year';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (...p: string[]) => readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -240,7 +241,7 @@ describe('marketing React header and footer equal the brand data and the support
     });
     it(`${lang}: the footer columns equal the support-site footer`, () => {
       const react = renderToStaticMarkup(<Footer locale={lang} />);
-      const strings = siteFooterHtml(lang, '<img>', new Date().getUTCFullYear());
+      const strings = siteFooterHtml(lang, '<img>', COPYRIGHT_YEAR);
       const noCookie = (cols: ReturnType<typeof colsOf>) =>
         cols.map(c => ({
           ...c,
@@ -264,8 +265,8 @@ describe('marketing React header and footer equal the brand data and the support
       expect(anchors(react.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])).toEqual(
         anchors(strings.match(/<div class="sf-brand">[\s\S]*?<\/dl>/)![0])
       );
-      expect(react).toContain(siteFooter(lang).copyright(new Date().getUTCFullYear()));
-      expect(strings).toContain(siteFooter(lang).copyright(new Date().getUTCFullYear()));
+      expect(react).toContain(siteFooter(lang).copyright(COPYRIGHT_YEAR));
+      expect(strings).toContain(siteFooter(lang).copyright(COPYRIGHT_YEAR));
     });
   }
   it('chrome.css carries the shared footer CSS verbatim (one design, two stylesheets)', () => {
