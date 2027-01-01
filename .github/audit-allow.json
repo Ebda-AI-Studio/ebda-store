@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "id": "GHSA-c2rc-mfgr-7g6v",
+    "package": "glob",
+    "reason": "Absolute `ignore` patterns are silently bypassed only when the resolved `root` path contains a literal backslash on POSIX. This repo's glob calls pass repo-relative POSIX patterns with no ignore roots (build-time file enumeration in @opennextjs/cloudflare, @sentry/bundler-plugins, swagger-jsdoc, archiver and rimraf) and no user input reaches glob. Patched in 14.0.9 and 15.0.3; the 15 major is blocked by @opennextjs/cloudflare's `glob ^14.0.6` production range plus an unrelated @typescript-eslint peer conflict on a full re-resolve.",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "GHSA-ph72-6qx5-m2gq",
+    "package": "glob",
+    "reason": "Needs `includeChildMatches:false` with an ignore pattern built from an unescaped directory name; this repo never sets `includeChildMatches` and never builds ignore patterns from directory names. Every call is a static build-time pattern with no user input. First patched version is 15.0.5, a major move blocked by @opennextjs/cloudflare's `glob ^14.0.6` production range.",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "GHSA-w4g8-mp59-hhc3",
+    "package": "glob",
+    "reason": "`childrenIgnored()` bypass for literal path prefixes, low severity, and it only changes which files the walker excludes. This repo's globs are static build-time patterns over the repo tree with no untrusted input. First patched version is 15.0.14, a major move blocked by @opennextjs/cloudflare's `glob ^14.0.6` production range.",
+    "expires": "2027-01-31"
+  }
+]
