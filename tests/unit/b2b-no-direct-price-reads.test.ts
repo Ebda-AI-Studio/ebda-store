@@ -111,6 +111,12 @@ const ALLOW: Record<string, AllowEntry> = {
     // One shared handler serves the checkout route (/preview) and the browse route (/preview-browse).
     reads: { makePreviewHandler: 2 },
   },
+  'services/promotion-card-offers.ts': {
+    category: 'retail-display',
+    reason:
+      "A listing page card only names an offer; it decides no price. The product price is read to answer one question - would this scoped promotion apply to one unit of this product - and the answer is the merchant's offer name, never an amount. Checkout recomputes the discount from the real cart through the resolver",
+    reads: { resolveCardOffers: 2 },
+  },
   'services/cart-recovery-email.service.ts': {
     category: 'resolver-output',
     reason:
@@ -612,6 +618,8 @@ describe('B2B: direct price reads are classified per file and per symbol (AST sc
     }
     expect(found.sort()).toEqual([
       // STOREFRONT_PRODUCT_SELECT is a Prisma select constant (no price decision).
+      // A listing page's card offers: the route names an offer on a card and decides no amount (checkout recomputes).
+      'routes/promotion.routes.ts -> services/promotion-card-offers.ts: CARD_OFFER_MAX_PRODUCTS,resolveCardOffers',
       'routes/wholesale.routes.ts -> services/product.service.ts: ProductService', // the approved-buyer catalogue list / detail (no price decision)
       'services/cart.service.ts -> services/gold-rate/gate.ts: goldQuoteKey,goldQuotesForLines',
       'services/cart.service.ts -> services/product.service.ts: STOREFRONT_PRODUCT_SELECT',

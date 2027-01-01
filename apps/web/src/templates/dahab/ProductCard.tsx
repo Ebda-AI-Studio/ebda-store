@@ -42,6 +42,9 @@ import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
 import { BUYER_PRICE_LABEL } from '../../lib/b2b-tiers';
 import { isProductNew } from '../shared/ProductCardCta';
 import { getCustomBadgeText } from '../shared/custom-badge';
+import { CardBadgeChip } from '../shared/CardBadgeChip';
+import { useProductOffer } from '../../lib/product-offers';
+import { resolvePromotionBadgePlacement } from '@ebda/shared';
 import { cx, BagIcon } from './ui';
 import { SwatchDots } from '../../components/commerce/SwatchDots';
 import { FactChips } from '../../components/commerce/FactChips';
@@ -82,6 +85,19 @@ export default function DahabProductCard({
   }, []);
 
   const name = (isRtl && product.nameAr ? product.nameAr : product.name) || '';
+  // A store with the card offer switched off (the default) never asks: the request is only worth making when the
+  // merchant turned the offer on, so off costs the listing page no network call at all.
+  const promotionBadgeSetting = store.theme?.promotionBadge;
+  const wantsCardOffers =
+    promotionBadgeSetting === 'auto' || promotionBadgeSetting === 'force-price';
+  const cardOffer = useProductOffer(store.id, wantsCardOffers ? product.id : undefined);
+  // Arabic falls back to the default name: a merchant who named an offer in English only must not leave the Arabic
+  // card silent while the English one names it.
+  const cardOfferName = (isRtl ? cardOffer?.nameAr || cardOffer?.name : cardOffer?.name)?.trim();
+  // The words the promotion prints on this card, in this language.
+  const offerText = cardOffer
+    ? cardOfferName || t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا')
+    : null;
   const href = `${urlPrefix}/products/${product.slug}`;
   const primary = product.images?.[0];
   const secondary = product.images?.[1];
@@ -101,10 +117,33 @@ export default function DahabProductCard({
       ? getDiscountBadgeText(product, isRtl, undefined, undefined, numerals)
       : null;
   const custom = orderable ? getCustomBadgeText(product, isRtl) : null;
+
+  // Dahab has ONE badge slot: custom ?? discount ?? New (or Sold out). The rule is told what actually wears it, not
+  // just whether the merchant typed a label: a product already wearing a sale or NEW badge has no free slot, so its
+  // offer belongs beside the price rather than stacked on top of the badge in the same corner.
   const isNew = inStock && isProductNew(product, renderNow, store.theme);
   const badge = !orderable
     ? t('Sold out', 'نفدت الكمية')
     : (custom ?? discount ?? (isNew ? t('New', 'جديد') : null));
+
+  // Where the offer may appear, given the merchant's own free-text label. The label always wins the slot.
+  const promotionPlacement = resolvePromotionBadgePlacement({
+    setting: promotionBadgeSetting,
+    label: badge,
+    offerName: cardOfferName,
+    offerFallback: t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا'),
+  });
+  const offerInLabelSlot = promotionPlacement === 'band' ? offerText : null;
+  const offerOnPriceLine = promotionPlacement === 'price-line' ? offerText : null;
+
+  // The chip's look, written once: the badge and the offer that takes its slot both render through CardBadgeChip with
+  // these same classes and tokens, so the offer cannot drift from the badge.
+  const badgeChip = {
+    className: cx(
+      'absolute start-3 top-3 rounded-[2px] px-2 py-1 text-xs font-medium leading-none',
+      orderable ? 'bg-background/90 text-primary' : 'bg-background/90 text-muted-foreground'
+    ),
+  };
 
   const handleAdd = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -177,17 +216,19 @@ export default function DahabProductCard({
             />
           </div>
           {badge && (
-            <span
-              data-badge={orderable && badge === discount ? 'sale' : undefined}
-              className={cx(
-                'absolute start-3 top-3 rounded-[2px] px-2 py-1 text-xs font-medium leading-none',
-                orderable
-                  ? 'bg-background/90 text-primary'
-                  : 'bg-background/90 text-muted-foreground'
-              )}
+            <CardBadgeChip
+              {...badgeChip}
+              badge={orderable && badge === discount ? 'sale' : undefined}
             >
               {badge}
-            </span>
+            </CardBadgeChip>
+          )}
+          {/* The offer in the label's slot: the same component and the same tokens as the badge above. Drawn only when
+              the slot is free (no label, no sale badge, not new), so the two can never stack. */}
+          {offerInLabelSlot && (
+            <CardBadgeChip {...badgeChip} badge="promotion">
+              {offerInLabelSlot}
+            </CardBadgeChip>
           )}
         </Link>
 
@@ -240,6 +281,14 @@ export default function DahabProductCard({
         )}
         {priceVisible && (
           <p className="flex flex-wrap items-baseline gap-x-2 text-[15px] tabular-nums">
+            {offerOnPriceLine && (
+              <CardBadgeChip
+                badge="promotion-price"
+                className="rounded-md bg-primary px-1.5 py-0.5 text-xs font-medium leading-tight text-primary-foreground"
+              >
+                {offerOnPriceLine}
+              </CardBadgeChip>
+            )}
             <span className="text-primary">
               {pricing.mode === 'fromMin' ? `${t('From', 'من')} ` : ''}
               {formatPrice(pricing.displayPrice)}

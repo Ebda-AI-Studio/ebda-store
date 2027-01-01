@@ -8,7 +8,12 @@ import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { ProductCardProps } from '../types';
 import type { TemplateId, ProductCardSize } from '@ebda/shared';
-import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
+import {
+  getLook,
+  getProductCardTextSizes,
+  resolveColor,
+  resolvePromotionBadgePlacement,
+} from '@ebda/shared';
 import { cn, useOptionalToast } from '@ebda/ui';
 import { useWishlistHeart } from '../../hooks/useWishlistHeart';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -37,6 +42,8 @@ import {
   withBuyerPrice,
 } from '../../lib/product-pricing';
 import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
+import { useProductOffer } from '../../lib/product-offers';
+import { CardBadgeChip } from './CardBadgeChip';
 import { BUYER_PRICE_LABEL } from '../../lib/b2b-tiers';
 import { productCardPropsEqual } from './product-card-memo';
 import DahabProductCard from '../dahab/ProductCard';
@@ -194,6 +201,20 @@ function StorefrontProductCardImpl({
   const discountBadgeText = getDiscountBadgeText(product, isRtl, undefined, undefined, numerals);
 
   const name = isRtl && product.nameAr ? product.nameAr : product.name;
+  // The offer the product page names for this product. One batched request per listing page (lib/product-offers).
+  // A store with the card offer switched off (the default) never asks: the request is only worth making when the
+  // merchant turned the offer on, so off costs the listing page no network call at all.
+  const promotionBadgeSetting = store.theme?.promotionBadge;
+  const wantsCardOffers =
+    promotionBadgeSetting === 'auto' || promotionBadgeSetting === 'force-price';
+  const cardOffer = useProductOffer(store.id, wantsCardOffers ? product.id : undefined);
+  // Arabic falls back to the default name: a merchant who named an offer in English only must not leave the Arabic
+  // card silent while the English one names it.
+  const cardOfferName = (isRtl ? cardOffer?.nameAr || cardOffer?.name : cardOffer?.name)?.trim();
+  // The words the promotion prints on this card, in this language.
+  const offerText = cardOffer
+    ? cardOfferName || t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا')
+    : null;
   const href = `${urlPrefix}/products/${product.slug}`;
   const img = product.images?.[0]?.url;
   // Saves for real. A card rendered with no ToastProvider still fills and reverts, silently.
@@ -282,6 +303,17 @@ function StorefrontProductCardImpl({
     bottomOverlay: 'none',
   });
 
+  // Where the offer may appear, given the merchant's own free-text label. The label always wins the slot; the rule
+  // (commerce/promotion-badge.ts) decides between the label's slot, a chip beside the price, and nothing.
+  const promotionPlacement = resolvePromotionBadgePlacement({
+    setting: promotionBadgeSetting,
+    label: customBadgeText,
+    offerName: cardOfferName,
+    offerFallback: t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا'),
+  });
+  const offerInLabelSlot = promotionPlacement === 'band' ? offerText : null;
+  const offerOnPriceLine = promotionPlacement === 'price-line' ? offerText : null;
+
   // CTA shape + size classes (additive — '' when unset so pack styles win).
   const ctaExtraCls = [ctaShapeClass(resolvedCtaShape), ctaSizeClass(resolvedCtaSize)]
     .filter(Boolean)
@@ -299,6 +331,21 @@ function StorefrontProductCardImpl({
   const ctaShown = lookCtaVisible(lookCta, { hasVariants: hasVariants || viewOnly, orderable });
   const ctaCls = lookCta === 'quiet' ? QUIET_CARD_CTA_CLS : styles.productCardCta;
   const chip = lookChip(store.theme);
+
+  // The chip's look, written once: the merchant's label and the offer that takes its slot both render through
+  // CardBadgeChip with these same classes and tokens, so the offer cannot drift from the label.
+  const labelChip = {
+    className: cn(
+      chip
+        ? LOOK_CHIP_CLS
+        : 'pointer-events-none absolute z-10 rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide text-white shadow-[0_8px_20px_-8px_rgba(0,0,0,0.35)]',
+      customBadgePositionCls
+    ),
+    style:
+      chip && !defaults?.customBadge?.color
+        ? LOOK_CHIP_STYLE
+        : { backgroundColor: customBadgeColor, color: customBadgeTextColor },
+  };
   // A merchant badge colour beats the look accent (merchant > look).
   const discountChipStyle =
     chip && !defaults?.discountBadge?.color
@@ -401,6 +448,7 @@ function StorefrontProductCardImpl({
           showNewBadge && t('New', 'جديد'),
           onSale && discountBadgeAllowed && discountBadgeText,
           customBadgeText,
+          offerInLabelSlot,
           !orderable &&
             ((isRtl ? resolvedOosLabelTextAr : resolvedOosLabelTextEn) ||
               t('Out of stock', 'نفد المخزون')),
@@ -527,22 +575,14 @@ function StorefrontProductCardImpl({
               Same chip geometry as the sale chip above so the two read as one
               system; only the corner + color differ. Renders only when the
               merchant typed something. */}
-          {customBadgeText && (
-            <span
-              className={cn(
-                chip
-                  ? LOOK_CHIP_CLS
-                  : 'pointer-events-none absolute z-10 rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide text-white shadow-[0_8px_20px_-8px_rgba(0,0,0,0.35)]',
-                customBadgePositionCls
-              )}
-              style={
-                chip && !defaults?.customBadge?.color
-                  ? LOOK_CHIP_STYLE
-                  : { backgroundColor: customBadgeColor, color: customBadgeTextColor }
-              }
-            >
-              {customBadgeText}
-            </span>
+          {customBadgeText && <CardBadgeChip {...labelChip}>{customBadgeText}</CardBadgeChip>}
+          {/* The offer in the label's slot: the same component and the same tokens as the merchant's own chip above, so
+              a later change to the label's look cannot leave the two drifted. Drawn only when the product has no label
+              (the label always wins the slot). */}
+          {offerInLabelSlot && (
+            <CardBadgeChip {...labelChip} badge="promotion">
+              {offerInLabelSlot}
+            </CardBadgeChip>
           )}
         </div>
       </Link>
@@ -619,6 +659,19 @@ function StorefrontProductCardImpl({
                     {price(pricing.displayPrice)}
                   </span>
                 </span>
+                {offerOnPriceLine && (
+                  <CardBadgeChip
+                    badge="promotion-price"
+                    className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold leading-tight"
+                    style={
+                      chip && !defaults?.customBadge?.color
+                        ? LOOK_CHIP_STYLE
+                        : { backgroundColor: customBadgeColor, color: customBadgeTextColor }
+                    }
+                  >
+                    {offerOnPriceLine}
+                  </CardBadgeChip>
+                )}
                 {pricing.displayCompare && (
                   <span className="whitespace-nowrap text-xs text-muted-foreground line-through">
                     {price(pricing.displayCompare)}

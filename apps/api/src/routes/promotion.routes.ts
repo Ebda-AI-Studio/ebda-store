@@ -20,6 +20,7 @@ import { resolveBestPromotion, resolveCustomerContext } from '../services/promot
 import { tenantContext } from '../middleware/tenant-context';
 import { buyerFromRequest } from '../lib/buyer-identity';
 import { PriceResolver } from '../services/price-resolver.service';
+import { CARD_OFFER_MAX_PRODUCTS, resolveCardOffers } from '../services/promotion-card-offers';
 
 const router = Router();
 
@@ -331,6 +332,34 @@ router.post(
   publicTenantLimiter,
   optionalAuthenticate,
   makePreviewHandler(true)
+);
+
+// Public endpoint: the offers a listing page's cards should name.
+// POST /public/stores/:storeId/promotions/card-offers
+//
+// ONE promotions query answers the whole grid (a forty-product listing must not ask forty times). Same posture as
+// preview-browse: no identity in the body, so a group-targeted or first-order offer is never promised on a card, and
+// only product- or category-scoped offers are card badges at all (an unscoped offer belongs to the shop).
+const cardOffersSchema = z.object({
+  productIds: z.array(z.string().min(1)).max(CARD_OFFER_MAX_PRODUCTS),
+});
+
+router.post(
+  '/public/:storeId/promotions/card-offers',
+  promotionBrowsePreviewLimiter,
+  publicTenantLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { productIds } = cardOffersSchema.parse(req.body);
+      res.json({
+        success: true,
+        data: { offers: await resolveCardOffers(storeId, productIds) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 );
 
 export default router;

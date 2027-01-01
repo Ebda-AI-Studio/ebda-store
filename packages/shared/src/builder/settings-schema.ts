@@ -549,6 +549,22 @@ export const THEME_SETTINGS_SCHEMA: readonly ThemeSettingsGroup[] = [
           'كل صور الكروت بتملى إطارها بنفس الشكل. الصور نفسها مبتتغيرش، ولو قفلته بترجع زي ما كانت.',
       },
       {
+        id: 'promotionBadge',
+        type: 'select',
+        labelEn: 'Offers on the product card',
+        labelAr: 'العروض على كارت المنتج',
+        options: [
+          opt('off', 'Off', 'مقفول'),
+          opt('auto', 'Show it', 'اعرضه'),
+          opt('force-price', 'Beside the price only', 'جنب السعر بس'),
+        ],
+        default: 'off',
+        hintEn:
+          'Off: cards look exactly as they do now. Show it: the offer takes the product label’s place when a product has no label of its own, and sits beside the price when the label says something else. Beside the price only: always beside the price, even with no label.',
+        hintAr:
+          'مقفول: الكروت زي ما هي بالظبط. اعرضه: العرض بياخد مكان ليبل المنتج لو المنتج مالوش ليبل، وبيقعد جنب السعر لو الليبل بيقول حاجة تانية. جنب السعر بس: دايمًا جنب السعر، حتى لو مفيش ليبل.',
+      },
+      {
         id: 'saleBadgeLegacyCorner',
         type: 'checkbox',
         labelEn: 'Keep the old sale badge corner',

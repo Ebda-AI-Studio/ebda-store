@@ -41,7 +41,10 @@ import { Price } from '@ebda/ui';
 import { TaxInclusiveLabel } from '../shared/tax-inclusive-label';
 import { productCardPropsEqual } from '../shared/product-card-memo';
 import { getProductPricing, getDiscountBadgeText, withBuyerPrice } from '../../lib/product-pricing';
+import { resolvePromotionBadgePlacement } from '@ebda/shared';
+import { CardBadgeChip } from '../shared/CardBadgeChip';
 import { useBuyerCardPrice } from '../../lib/buyer-card-prices';
+import { useProductOffer } from '../../lib/product-offers';
 import { BuyerPriceLabel } from '../../components/pricing/BuyerPriceLabel';
 import {
   OosImageDim,
@@ -108,6 +111,19 @@ function MinimalProductCard({
   // Ruling NUMERALS-1: Western digits unless the store opted in (Arabic only).
   const numerals = storeNumerals(store?.theme);
   const isRtl = isRtlProp ?? ctxIsRtl;
+  // A store with the card offer switched off (the default) never asks: the request is only worth making when the
+  // merchant turned the offer on, so off costs the listing page no network call at all.
+  const promotionBadgeSetting = store.theme?.promotionBadge;
+  const wantsCardOffers =
+    promotionBadgeSetting === 'auto' || promotionBadgeSetting === 'force-price';
+  const cardOffer = useProductOffer(store.id, wantsCardOffers ? product.id : undefined);
+  // Arabic falls back to the default name: a merchant who named an offer in English only must not leave the Arabic
+  // card silent while the English one names it.
+  const cardOfferName = (isRtl ? cardOffer?.nameAr || cardOffer?.name : cardOffer?.name)?.trim();
+  // The words the promotion prints on this card, in this language.
+  const offerText = cardOffer
+    ? cardOfferName || t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا')
+    : null;
 
   // PC-1/PC-2: derive name/price sizes and body padding from the canonical
   // helper so a single cardSize drives the whole card (2026-06-05).
@@ -214,6 +230,31 @@ function MinimalProductCard({
     bottomOverlay: 'both',
   });
 
+  // Where the offer may appear, given the merchant's own free-text label. The label always wins the slot.
+  const promotionPlacement = resolvePromotionBadgePlacement({
+    setting: promotionBadgeSetting,
+    label: customBadgeText,
+    offerName: cardOfferName,
+    offerFallback: t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا'),
+  });
+  const offerInLabelSlot = promotionPlacement === 'band' ? offerText : null;
+  const offerOnPriceLine = promotionPlacement === 'price-line' ? offerText : null;
+
+  // The chip's look, written once: the merchant's label and the offer that takes its slot both render through
+  // CardBadgeChip with these same classes and tokens, so the offer cannot drift from the label.
+  const labelChip = {
+    className: cn(
+      chip
+        ? LOOK_CHIP_CLS
+        : 'pointer-events-none absolute z-10 px-2 py-0.5 text-xs font-medium uppercase tracking-[0.18em] text-white',
+      customBadgePositionCls
+    ),
+    style:
+      chip && !defaults?.customBadge?.color
+        ? LOOK_CHIP_STYLE
+        : { backgroundColor: customBadgeColor, color: customBadgeTextColor },
+  };
+
   return (
     <article
       itemScope
@@ -295,22 +336,17 @@ function MinimalProductCard({
               only when a label is typed, so the pack stays chrome-free by
               default. */}
           {customBadgeText && (
-            <span
-              className={cn(
-                chip
-                  ? LOOK_CHIP_CLS
-                  : 'pointer-events-none absolute z-10 px-2 py-0.5 text-xs font-medium uppercase tracking-[0.18em] text-white',
-                customBadgePositionCls
-              )}
-              style={
-                chip && !defaults?.customBadge?.color
-                  ? LOOK_CHIP_STYLE
-                  : { backgroundColor: customBadgeColor, color: customBadgeTextColor }
-              }
-              aria-hidden="true"
-            >
+            <CardBadgeChip {...labelChip} ariaHidden>
               {customBadgeText}
-            </span>
+            </CardBadgeChip>
+          )}
+          {/* The offer in the label's slot: the same component and the same tokens as the merchant's own chip above,
+              so a later change to the label's look cannot leave the two drifted. Drawn only when the product has no
+              label (the label always wins the slot). */}
+          {offerInLabelSlot && (
+            <CardBadgeChip {...labelChip} badge="promotion" ariaHidden>
+              {offerInLabelSlot}
+            </CardBadgeChip>
           )}
           {onToggleCompare && (
             <CompareButton
@@ -446,6 +482,7 @@ function MinimalProductCard({
                   isProductNew(product, renderNow, store.theme) &&
                   t('New', 'جديد'),
                 customBadgeText,
+                offerInLabelSlot,
               ]);
               return after ? <span className="sr-only">{after}</span> : null;
             })()}
@@ -454,6 +491,19 @@ function MinimalProductCard({
               <meta itemProp="priceCurrency" content={currency} />
               <meta itemProp="price" content={String(fromMinor(retailPricing.displayPrice))} />
             </span>
+            {offerOnPriceLine && (
+              <CardBadgeChip
+                badge="promotion-price"
+                className="inline-block rounded-md px-1.5 py-0.5 text-xs font-semibold leading-tight"
+                style={
+                  chip && !defaults?.customBadge?.color
+                    ? LOOK_CHIP_STYLE
+                    : { backgroundColor: customBadgeColor, color: customBadgeTextColor }
+                }
+              >
+                {offerOnPriceLine}
+              </CardBadgeChip>
+            )}
             {priceVisible && (
               <Price
                 price={pricing.displayPrice}

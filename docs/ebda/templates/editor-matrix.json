@@ -1,7 +1,7 @@
 {
   "version": 1,
   "summary": {
-    "wired": 1788,
+    "wired": 1793,
     "no-op": 0,
     "missing": 0,
     "pending-template": 0,
@@ -3974,6 +3974,19 @@
       ],
       "surface": "theme",
       "control": "primaryColor",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "dahab|theme|promotionBadge",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "promotionBadge",
       "status": "wired",
       "evidence": "static"
     },
@@ -8758,6 +8771,19 @@
       ],
       "surface": "theme",
       "control": "primaryColor",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "jasmine|theme|promotionBadge",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "promotionBadge",
       "status": "wired",
       "evidence": "static"
     },
@@ -13555,6 +13581,19 @@
       ],
       "surface": "theme",
       "control": "primaryColor",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "lamma|theme|promotionBadge",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "promotionBadge",
       "status": "wired",
       "evidence": "static"
     },
@@ -18700,6 +18739,20 @@
       "evidence": "static"
     },
     {
+      "id": "qamar|theme|promotionBadge",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine",
+        "qamar.drop"
+      ],
+      "surface": "theme",
+      "control": "promotionBadge",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
       "id": "qamar|theme|saleBadgeLegacyCorner",
       "skin": "qamar",
       "looks": [
@@ -23504,6 +23557,19 @@
       ],
       "surface": "theme",
       "control": "primaryColor",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "souq|theme|promotionBadge",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "promotionBadge",
       "status": "wired",
       "evidence": "static"
     },

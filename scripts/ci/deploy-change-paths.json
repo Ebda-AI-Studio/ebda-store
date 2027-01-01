@@ -28,7 +28,9 @@
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?([^/]*[-_.])?cod([-_.][^/]*)?\\.ts$",
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?(instapay|gold|fiscal|affiliate-commission|order-(payable|cart-restore|status|action|refund|tax|pricing)|revenue|provider-confirm|shipping|plan-baselines|plan-limits|catalog-import|csv-import|xlsx-import|shopify-import|import-preview|product\\.service|bulk\\.service|stock-hold|closed-store-purge|customer-group|delivery-summary|inventory\\.service)[^/]*\\.ts$",
     "^apps/api/src/lib/inngest/functions/(payment-|refund-)",
-    "^apps/api/src/lib/records-archive(-pg)?\\.ts$"
+    "^apps/api/src/lib/records-archive(-pg)?\\.ts$",
+    "^apps/api/src/services/promotion-[a-z-]+\\.ts$",
+    "^packages/shared/src/builder/settings-schema\\.ts$"
   ],
   "auth": [
     "^apps/accounts/src/",
