@@ -19,6 +19,7 @@ import {
   type PageDefinition,
 } from '@ebda/shared';
 import { STORES, PRODUCTS, CATEGORIES, TESTIMONIALS } from '../fixtures/builder/homepage-data';
+import { RenderClockProvider } from '../../apps/web/src/contexts/RenderClockContext';
 
 const ctx = vi.hoisted(() => ({
   store: null as unknown as Record<string, unknown>,
@@ -207,6 +208,16 @@ function pdp(language: 'en' | 'ar', extra: Record<string, unknown> = {}) {
   );
 }
 
+/**
+ * The footer prints the copyright year from the render clock (`useRenderNow`), whose value outside a provider is the
+ * module's load time. Pin it: the characterisation pins markup, not the day it was recorded, so it does not go red
+ * every New Year the way it did on 2027-01-01.
+ */
+const FIXED_NOW = Date.UTC(2026, 5, 1);
+const atFixedClock = (el: React.ReactElement) => (
+  <RenderClockProvider now={FIXED_NOW}>{el}</RenderClockProvider>
+);
+
 const snapshotAll = async (name: string, render: (l: 'en' | 'ar') => string) => {
   const parts = (['ar', 'en'] as const).map(l => `<!-- ${l} -->\n${stripPaint(render(l))}`);
   await expect(parts.join('\n\n') + '\n').toMatchFileSnapshot(path.join(SNAP_DIR, name));
@@ -301,23 +312,29 @@ describe('Dahab characterisation (class and style stripped)', () => {
       const branding = { name: 'Dahab', nameAr: 'دهب' };
       return [
         renderToStaticMarkup(
-          <DahabHeader
-            branding={branding}
-            navigation={
-              [{ label: 'Rings', labelAr: 'خواتم', href: '/products?category=rings' }] as never
-            }
-            cartItemCount={2}
-          />
+          atFixedClock(
+            <DahabHeader
+              branding={branding}
+              navigation={
+                [{ label: 'Rings', labelAr: 'خواتم', href: '/products?category=rings' }] as never
+              }
+              cartItemCount={2}
+            />
+          )
         ),
         renderToStaticMarkup(
-          <DahabFooter
-            branding={branding}
-            contact={{ email: 'a@b.co' } as never}
-            socials={{} as never}
-            navigation={[]}
-          />
+          atFixedClock(
+            <DahabFooter
+              branding={branding}
+              contact={{ email: 'a@b.co' } as never}
+              socials={{} as never}
+              navigation={[]}
+            />
+          )
         ),
-        renderToStaticMarkup(<DahabCartDrawer open onClose={() => {}} urlPrefix="" />),
+        renderToStaticMarkup(
+          atFixedClock(<DahabCartDrawer open onClose={() => {}} urlPrefix="" />)
+        ),
       ].join('\n');
     });
     ctx.items = [];

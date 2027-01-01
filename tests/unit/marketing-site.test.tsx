@@ -9,6 +9,7 @@ import path from 'node:path';
 import { BRAND, productBar } from '../../packages/shared/src/brand';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
+import { COPYRIGHT_YEAR } from '../../apps/marketing/src/lib/copyright-year';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import { pageMetadata, jsonLd } from '../../apps/marketing/src/lib/seo';
@@ -408,7 +409,9 @@ describe('marketing honesty', () => {
   });
   it('footer ownership line, studio credit and Western digits everywhere', () => {
     // one footer on every page: the studio's brand column and a (c) line, never a per-product ownership sentence
-    const year = new Date().getUTCFullYear();
+    // the footer's year comes from one source (COPYRIGHT_YEAR), never from the clock: this assertion read the calendar
+    // and so disagreed with the footer the moment the year rolled over
+    const year = COPYRIGHT_YEAR;
     expect(en).toContain(`© ${year} Ebda AI Studio. All rights reserved.`);
     expect(ar).toContain(`© ${year} ابدأ ستوديو للذكاء الاصطناعي. كل الحقوق محفوظة.`);
     expect(en).toContain('<p class="sf-mission">Your doorway to starting your business.</p>');
