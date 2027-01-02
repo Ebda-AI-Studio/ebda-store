@@ -41,6 +41,19 @@ updates:
       - dependency-name: '@aws-sdk/client-s3'
       - dependency-name: '@aws-sdk/s3-request-presigner'
       - dependency-name: '@modelcontextprotocol/sdk'
+      # HOLD, NOT A DECISION - the same shape, tracked in the same issue #1927. The reviewer of the 18-update group (#1929) found these two and
+      # each is one PR of its own, not a lockfile bump:
+      #   - the OTel trio below: 0.303 moves the SDK internals a generation. apps/api still declares sdk-trace-base ^2.8.0 and imports its
+      #     samplers from it, while sdk-node 0.303 pulls 3.2.0, so the imports land on 2.x copies beside a 3.x SDK. Samplers are duck-typed,
+      #     so neither tsc nor the lane says a word, and no CI job exercises tracing at all because it only starts when an OTLP endpoint is set.
+      #     It returns as its own PR: samplers and resources moved to the 3.x line, plus a smoke run against a real endpoint.
+      #   - prettier 3.10.3 reformats 173 files, and the job that would catch it (Build) does not run on pull requests, so it would land green
+      #     and turn main's Build red. It returns as a deliberate reformat PR, or not at all.
+      # Remove these four when those PRs land (issue #1927): an ignore with no stated end is how a package silently stops being updated.
+      - dependency-name: '@opentelemetry/sdk-node'
+      - dependency-name: '@opentelemetry/exporter-trace-otlp-http'
+      - dependency-name: '@opentelemetry/auto-instrumentations-node'
+      - dependency-name: 'prettier'
   - package-ecosystem: 'docker'
     directories:
       - '/'
