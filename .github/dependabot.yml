@@ -31,6 +31,16 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
+      # HOLD, NOT A DECISION - tracked in issue #1927, which is where it ends. These three move the Worker-side SDKs whose bundles are generated and version-guarded,
+      # so a bump cannot be taken by merging a lockfile: apps/api/src/cf/modules/aws-s3.mjs and the MCP module have
+      # to be regenerated (scripts/ci/gen-s3-module.mjs, gen-mcp-sdk-module.mjs) and the @modelcontextprotocol/sdk
+      # version pinned in tests/unit/ops/api-bundle-ajv-stub.test.ts re-read first. Remove these three entries the
+      # moment that regeneration lands (issue #1927); an ignore with no stated end is how a package silently stops
+      # being updated. Note a dependency-name ignore also suppresses security-update PRs for these three, so the
+      # blocking audit gate, not Dependabot, is what catches a vulnerable version of them in the meantime.
+      - dependency-name: '@aws-sdk/client-s3'
+      - dependency-name: '@aws-sdk/s3-request-presigner'
+      - dependency-name: '@modelcontextprotocol/sdk'
   - package-ecosystem: 'docker'
     directories:
       - '/'
