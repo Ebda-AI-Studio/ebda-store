@@ -144,11 +144,6 @@
       "count": 4
     }
   },
-  "src/app/stores/page.tsx": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "src/app/users/page.tsx": {
     "no-console": {
       "count": 1
@@ -165,11 +160,6 @@
     }
   },
   "src/contexts/NotificationContext.tsx": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "src/lib/auth.tsx": {
     "no-console": {
       "count": 1
     }
