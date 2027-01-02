@@ -54,6 +54,26 @@ describe('visual-gate (canon M06)', () => {
       }).join()
     ).toMatch(/Direction/);
   });
+  it('a manifest inside a visual folder is not a visual change (a dependency bump is not a design)', () => {
+    const files = [
+      'apps/marketing/package.json',
+      'packages/ui/package.json',
+      'packages/ui/tsconfig.json',
+      'package-lock.json',
+    ];
+    expect(visualFiles(files, config)).toEqual([]);
+    expect(checkVisualPr({ body: '', files, config })).toEqual([]);
+    // ...while the real visual files in those same folders still are
+    for (const f of [
+      'apps/marketing/src/components/Footer.tsx',
+      'apps/marketing/src/app/globals.css',
+      'packages/ui/src/button.tsx',
+      'packages/ui/tokens.css',
+      'packages/ui/tokens.json',
+      'design/type-scale.svg',
+    ])
+      expect(visualFiles([f], config), f).toEqual([f]);
+  });
   it('a Direction inside a code block or comment does not count', () => {
     expect(
       checkVisualPr({
